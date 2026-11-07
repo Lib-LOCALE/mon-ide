@@ -1,0 +1,834 @@
+import "fonts/InterVariable.ttf";
+import "fonts/DejaVuSansMono.ttf";
+import "fonts/DejaVuSansMono-Bold.ttf";
+import { AboutSlint, Palette as WidgetPalette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import {
+    IconFolder,
+    IconSearch,
+    IconSave,
+    IconPlay,
+    IconUndo,
+    IconRedo,
+    IconTerminal,
+    IconPalette,
+    IconHelp,
+    IconBolt,
+    IconPlus,
+    IconClose
+} from "icons.slint";
+import { TabsBar, UiTab } from "tabs.slint";
+import { SidebarView, UiFileEntry } from "sidebar.slint";
+import { CodeEditorView, UiEditorLine, UiToken } from "editor.slint";
+import { TerminalPanel } from "terminal.slint";
+
+export { Theme, UiTab, UiFileEntry, UiEditorLine, UiToken }
+
+export struct UiPaletteItem {
+    id: string,
+    label: string,
+    detail: string,
+}
+
+component NavRailItem inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    callback clicked();
+
+    width: 66px;
+    height: 52px;
+    x: 5px;
+    border-radius: 8px;
+    background: root.active ? Theme.c.surface0 : touch.has-hover ? Theme.c.mantle : transparent;
+
+    // Indicateur fin 2px à gauche quand actif
+    Rectangle {
+        x: 0px;
+        y: 12px;
+        width: root.active ? 2px : 0px;
+        height: 28px;
+        background: Theme.c.mauve;
+    }
+
+    VerticalLayout {
+        padding-top: 7px;
+        padding-bottom: 5px;
+        spacing: 3px;
+        alignment: center;
+
+        HorizontalLayout {
+            alignment: center;
+            @children
+        }
+
+        Text {
+            text: root.label;
+            color: root.active ? Theme.c.mauve : Theme.c.subtext0;
+            font-size: 10px;
+            font-weight: root.active ? 700 : 500;
+            horizontal-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component TopActionBtn inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary: false;
+    in property <bool> accented: false;
+    callback clicked();
+
+    height: 30px;
+    border-radius: 6px;
+    background: root.primary ?
+        (touch.has-hover ? Theme.c.sapphire : Theme.c.green) :
+        root.accented ?
+        (touch.has-hover ? Theme.c.mauve : Theme.c.surface1) :
+        (touch.has-hover ? Theme.c.surface1 : Theme.c.surface0);
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        alignment: center;
+
+        @children
+
+        Text {
+            text: root.label;
+            color: root.primary || (root.accented && touch.has-hover) ? Theme.c.crust : Theme.c.text;
+            font-size: 12px;
+            font-weight: root.primary || root.accented ? 700 : 600;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: @tr("Mon IDE — Éditeur Rust simple et rapide (Pop!_OS Wayland)");
+    preferred-width: 1260px;
+    preferred-height: 800px;
+    min-width: 780px;
+    min-height: 520px;
+    background: Theme.c.base;
+    default-font-family: Theme.ui-font;
+
+    // Propriétés d'état global
+    in-out property <int> theme-flavor: 0;
+    in-out property <int> font-size-px: 15;
+    in property <string> theme-name: "Catppuccin Mocha";
+    in property <string> project-name: "mon-ide";
+    in property <string> git-branch: "main";
+    in property <string> cursor-status: "Ligne 1, Colonne 1";
+    in property <string> file-language: "Rust";
+    in property <string> file-stats: "0 octets";
+    in property <string> lsp-status: "rust-analyzer (prêt)";
+    in property <string> wayland-status: "Wayland · COSMIC";
+    in property <string> status-message: "Prêt — Cliquez sur un fichier à gauche ou écrivez directement au centre.";
+    in property <bool> active-file-dirty: false;
+
+    in-out property <bool> show-sidebar: true;
+    in-out property <bool> show-terminal: true;
+    in-out property <bool> show-help-banner: false;
+    in-out property <bool> host-mode: false;
+    in-out property <bool> show-about: false;
+
+    // Palette de commandes / Sélecteur Nucleo (Ctrl+Shift+P et Ctrl+P)
+    in-out property <bool> show-palette: false;
+    in-out property <bool> palette-files-mode: false;
+    in-out property <string> palette-query: "";
+    in-out property <int> palette-selected: 0;
+    in property <[UiPaletteItem]> palette-items;
+
+    // Recherche / Remplacement
+    in-out property <bool> show-find-bar: false;
+    in-out property <string> find-query: "";
+    in-out property <string> replace-query: "";
+    in property <int> find-matches-count: 0;
+
+    // Modèles de données
+    in property <[UiTab]> tabs;
+    in property <[UiFileEntry]> file-entries;
+    in property <[UiEditorLine]> visible-lines;
+    in property <[string]> terminal-lines;
+    in property <int> total-lines: 1;
+    in property <int> first-visible-line: 0;
+    in property <int> visible-capacity: 25;
+    in property <bool> has-active-selection: false;
+    in property <string> selection-summary: "";
+
+    // Callbacks vers le contrôleur Rust
+    callback select-tab(int);
+    callback close-tab(int);
+    callback new-tab();
+    callback save-active-file();
+    callback undo-action();
+    callback redo-action();
+    callback run-project();
+    callback adjust-font-size(int);
+    callback clear-terminal();
+    callback open-file-entry(int);
+    callback refresh-workspace();
+    callback editor-line-clicked(int, int, bool);
+    callback editor-scroll(int);
+    callback editor-scroll-to-line(int);
+    callback copy-selection();
+    callback cut-selection();
+    callback paste-clipboard();
+    callback select-all-text();
+    callback delete-selection();
+    callback cycle-theme();
+    callback set-theme-flavor(int);
+    callback open-command-palette(bool); // true = fichiers (Ctrl+P), false = commandes (Ctrl+Shift+P)
+    callback update-palette-query(string);
+    callback execute-palette-item(int);
+    callback find-next();
+    callback replace-next();
+    callback replace-all();
+    callback execute-terminal-command(string);
+    callback toggle-host-mode();
+    callback run-1mb-benchmark();
+
+    init => {
+        Theme.active-flavor = root.theme-flavor;
+        Theme.code-font-px = root.font-size-px;
+        WidgetPalette.color-scheme = root.theme-flavor == 1 ? ColorScheme.light : ColorScheme.dark;
+    }
+
+    changed theme-flavor => {
+        Theme.active-flavor = root.theme-flavor;
+        WidgetPalette.color-scheme = root.theme-flavor == 1 ? ColorScheme.light : ColorScheme.dark;
+    }
+
+    changed font-size-px => {
+        Theme.code-font-px = root.font-size-px;
+    }
+
+    VerticalLayout {
+        spacing: 0px;
+
+        // 1. Barre d'actions supérieure ultra-intuitive (tout est écrit en français clair)
+        Rectangle {
+            height: 44px;
+            background: Theme.c.crust;
+
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 8px;
+
+                // Bouton Nouveau
+                TopActionBtn {
+                    label: @tr("Nouveau");
+                    clicked => { root.new-tab(); }
+                    VerticalLayout {
+                        alignment: center;
+                        IconPlus { stroke: Theme.c.mauve; }
+                    }
+                }
+
+                // Bouton Enregistrer (mis en valeur quand le fichier est modifié)
+                TopActionBtn {
+                    label: root.active-file-dirty ? @tr("Enregistrer *") : @tr("Enregistrer");
+                    accented: root.active-file-dirty;
+                    clicked => { root.save-active-file(); }
+                    VerticalLayout {
+                        alignment: center;
+                        IconSave { stroke: root.active-file-dirty ? Theme.c.peach : Theme.c.green; }
+                    }
+                }
+
+                // Boutons Annuler / Rétablir visibles en un clic
+                TopActionBtn {
+                    label: @tr("Annuler");
+                    clicked => { root.undo-action(); }
+                    VerticalLayout {
+                        alignment: center;
+                        IconUndo { stroke: Theme.c.subtext0; }
+                    }
+                }
+
+                TopActionBtn {
+                    label: @tr("Rétablir");
+                    clicked => { root.redo-action(); }
+                    VerticalLayout {
+                        alignment: center;
+                        IconRedo { stroke: Theme.c.subtext0; }
+                    }
+                }
+
+                // Bouton Chercher un mot
+                TopActionBtn {
+                    label: @tr("Chercher un mot");
+                    accented: root.show-find-bar;
+                    clicked => { root.show-find-bar = !root.show-find-bar; }
+                    VerticalLayout {
+                        alignment: center;
+                        IconSearch { stroke: Theme.c.sapphire; }
+                    }
+                }
+
+                // Bouton principal "Lancer le programme" (Action primaire claire)
+                TopActionBtn {
+                    label: @tr("Lancer le programme");
+                    primary: true;
+                    clicked => { root.run-project(); }
+                    VerticalLayout {
+                        alignment: center;
+                        IconPlay { fill-color: Theme.c.crust; }
+                    }
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                // Contrôle de la taille du texte (A- / A+) très rassurant pour les grands-parents
+                Rectangle {
+                    height: 30px;
+                    y: 7px;
+                    border-radius: 6px;
+                    background: Theme.c.surface0;
+
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 6px;
+                        spacing: 6px;
+
+                        Text {
+                            text: @tr("Texte :");
+                            color: Theme.c.subtext0;
+                            font-size: 11px;
+                            vertical-alignment: center;
+                        }
+
+                        Rectangle {
+                            width: 28px;
+                            height: 22px;
+                            y: 4px;
+                            border-radius: 4px;
+                            background: z-minus.has-hover ? Theme.c.surface1 : Theme.c.mantle;
+                            Text {
+                                text: "A-";
+                                color: Theme.c.text;
+                                font-size: 11px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            z-minus := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.adjust-font-size(-1); }
+                            }
+                        }
+
+                        Text {
+                            text: root.font-size-px + " px";
+                            color: Theme.c.mauve;
+                            font-size: 11px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+
+                        Rectangle {
+                            width: 28px;
+                            height: 22px;
+                            y: 4px;
+                            border-radius: 4px;
+                            background: z-plus.has-hover ? Theme.c.surface1 : Theme.c.mantle;
+                            Text {
+                                text: "A+";
+                                color: Theme.c.text;
+                                font-size: 11px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            z-plus := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.adjust-font-size(1); }
+                            }
+                        }
+                    }
+                }
+
+                // Bouton Couleurs (Jour / Nuit Catppuccin)
+                TopActionBtn {
+                    label: root.theme-flavor == 1 ? @tr("Mode Clair") : @tr("Couleurs");
+                    clicked => { root.cycle-theme(); }
+                    VerticalLayout {
+                        alignment: center;
+                        IconPalette { stroke: Theme.c.peach; }
+                    }
+                }
+
+                // Bouton Aide & Repères
+                TopActionBtn {
+                    label: @tr("Guide simple");
+                    accented: root.show-help-banner;
+                    clicked => { root.show-help-banner = !root.show-help-banner; }
+                    VerticalLayout {
+                        alignment: center;
+                        IconHelp { stroke: Theme.c.sapphire; }
+                    }
+                }
+            }
+        }
+
+        // 2. Bandeau d'accompagnement pas-à-pas (affichable en 1 clic sur "Guide simple")
+        if root.show-help-banner: Rectangle {
+            height: 40px;
+            background: Theme.c.surface0;
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 12px;
+                spacing: 16px;
+
+                Text {
+                    text: @tr("1. Cliquez sur un fichier à gauche pour l'ouvrir.");
+                    color: Theme.c.text;
+                    font-size: 12px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: @tr("2. Modifiez le texte au centre, puis cliquez sur « Enregistrer ».");
+                    color: Theme.c.mauve;
+                    font-size: 12px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: @tr("3. Cliquez sur « Lancer le programme » ou « A+ » pour grossir le texte.");
+                    color: Theme.c.green;
+                    font-size: 12px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+
+                Rectangle {
+                    width: 82px;
+                    height: 26px;
+                    y: 7px;
+                    border-radius: 5px;
+                    background: close-guide.has-hover ? Theme.c.surface2 : Theme.c.surface1;
+                    Text {
+                        text: @tr("J'ai compris");
+                        color: Theme.c.text;
+                        font-size: 11px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    close-guide := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.show-help-banner = false; }
+                    }
+                }
+            }
+        }
+
+        // 3. Zone centrale : Barre latérale avec textes + Explorateur + Éditeur/Terminal
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 0px;
+
+            // Barre de navigation gauche avec icône SVG + mot en français sous chaque icône
+            Rectangle {
+                width: 76px;
+                background: Theme.c.crust;
+
+                VerticalLayout {
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    spacing: 6px;
+                    alignment: start;
+
+                    NavRailItem {
+                        label: @tr("Fichiers");
+                        active: root.show-sidebar;
+                        clicked => { root.show-sidebar = !root.show-sidebar; }
+                        IconFolder { stroke: root.show-sidebar ? Theme.c.mauve : Theme.c.subtext0; }
+                    }
+
+                    NavRailItem {
+                        label: @tr("Ouvrir…");
+                        active: root.show-palette && root.palette-files-mode;
+                        clicked => { root.open-command-palette(true); }
+                        IconSearch { stroke: Theme.c.blue; }
+                    }
+
+                    NavRailItem {
+                        label: @tr("Actions");
+                        active: root.show-palette && !root.palette-files-mode;
+                        clicked => { root.open-command-palette(false); }
+                        IconHelp { stroke: Theme.c.mauve; }
+                    }
+
+                    NavRailItem {
+                        label: @tr("Terminal");
+                        active: root.show-terminal;
+                        clicked => { root.show-terminal = !root.show-terminal; }
+                        IconTerminal { stroke: root.show-terminal ? Theme.c.green : Theme.c.subtext0; }
+                    }
+
+                    NavRailItem {
+                        label: @tr("Couleurs");
+                        clicked => { root.cycle-theme(); }
+                        IconPalette { stroke: Theme.c.peach; }
+                    }
+
+                    NavRailItem {
+                        label: @tr("Test 1 Mo");
+                        clicked => { root.run-1mb-benchmark(); }
+                        IconBolt { stroke: Theme.c.yellow; }
+                    }
+
+                    Rectangle { vertical-stretch: 1; }
+
+                    NavRailItem {
+                        label: @tr("À propos");
+                        active: root.show-about;
+                        clicked => { root.show-about = !root.show-about; }
+                        IconHelp { stroke: Theme.c.subtext0; }
+                    }
+                }
+            }
+
+            // Panneau Explorateur de fichiers
+            if root.show-sidebar: SidebarView {
+                project-name: root.project-name;
+                entries: root.file-entries;
+                open-entry(idx) => { root.open-file-entry(idx); }
+                refresh-workspace => { root.refresh-workspace(); }
+                new-file => { root.new-tab(); }
+            }
+
+            // Colonne centrale : Onglets + Éditeur virtualisé + Terminal
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 0px;
+
+                TabsBar {
+                    tabs: root.tabs;
+                    select-tab(idx) => { root.select-tab(idx); }
+                    close-tab(idx) => { root.close-tab(idx); }
+                    new-tab => { root.new-tab(); }
+                }
+
+                CodeEditorView {
+                    vertical-stretch: 1;
+                    min-height: 200px;
+                    visible-lines: root.visible-lines;
+                    total-lines: root.total-lines;
+                    first-visible-line: root.first-visible-line;
+                    visible-capacity: root.visible-capacity;
+                    has-active-selection: root.has-active-selection;
+                    selection-summary: root.selection-summary;
+                    show-find-bar <=> root.show-find-bar;
+                    find-query <=> root.find-query;
+                    replace-query <=> root.replace-query;
+                    find-matches-count: root.find-matches-count;
+                    line-clicked(line, col, shift) => { root.editor-line-clicked(line, col, shift); }
+                    scroll-lines(delta) => { root.editor-scroll(delta); }
+                    scroll-to-line(line) => { root.editor-scroll-to-line(line); }
+                    copy-selection => { root.copy-selection(); }
+                    cut-selection => { root.cut-selection(); }
+                    paste-clipboard => { root.paste-clipboard(); }
+                    select-all-text => { root.select-all-text(); }
+                    delete-selection => { root.delete-selection(); }
+                    trigger-find-next => { root.find-next(); }
+                    trigger-replace-next => { root.replace-next(); }
+                    trigger-replace-all => { root.replace-all(); }
+                    close-find-bar => { root.show-find-bar = false; }
+                }
+
+                if root.show-terminal: TerminalPanel {
+                    log-lines: root.terminal-lines;
+                    host-mode: root.host-mode;
+                    execute-command(cmd) => { root.execute-terminal-command(cmd); }
+                    toggle-host-mode => { root.toggle-host-mode(); }
+                    clear-log => { root.clear-terminal(); }
+                    close-panel => { root.show-terminal = false; }
+                }
+            }
+        }
+
+        // 4. Barre d'état inférieure rassurante et sans jargon obscur
+        Rectangle {
+            height: 26px;
+            background: Theme.c.crust;
+
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 16px;
+
+                Text {
+                    text: root.active-file-dirty ? @tr("État : Modifié (pensez à enregistrer)") : @tr("État : Enregistré");
+                    color: root.active-file-dirty ? Theme.c.peach : Theme.c.green;
+                    font-size: 11px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: root.status-message;
+                    color: Theme.c.text;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: @tr("Branche : ") + root.git-branch;
+                    color: Theme.c.mauve;
+                    font-size: 11px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: root.theme-name;
+                    color: Theme.c.peach;
+                    font-size: 11px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: root.file-stats;
+                    color: Theme.c.subtext0;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: root.cursor-status;
+                    color: Theme.c.text;
+                    font-size: 11px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: root.file-language;
+                    color: Theme.c.sapphire;
+                    font-size: 11px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    // Palette de commandes / Sélecteur de fichiers rapide (Ctrl+Shift+P / Ctrl+P)
+    if root.show-palette: Rectangle {
+        width: root.width;
+        height: root.height;
+        background: #00000060;
+
+        TouchArea {
+            clicked => { root.show-palette = false; }
+        }
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: 56px;
+            width: min(640px, parent.width - 40px);
+            height: 400px;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.c.mauve;
+            background: Theme.c.mantle;
+            clip: true;
+
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    Text {
+                        text: root.palette-files-mode ?
+                            @tr("Ouvrir un fichier du projet — tapez quelques lettres puis cliquez dessus") :
+                            @tr("Toutes les actions disponibles — cliquez sur une action pour la lancer");
+                        color: Theme.c.mauve;
+                        font-size: 12px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+
+                    Rectangle {
+                        width: 64px;
+                        height: 24px;
+                        border-radius: 4px;
+                        background: close-pal.has-hover ? Theme.c.surface1 : Theme.c.surface0;
+                        Text {
+                            text: @tr("Fermer");
+                            color: Theme.c.text;
+                            font-size: 11px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        close-pal := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.show-palette = false; }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 36px;
+                    border-radius: 6px;
+                    border-width: 1px;
+                    border-color: Theme.c.surface1;
+                    background: Theme.c.surface0;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 8px;
+                        VerticalLayout {
+                            alignment: center;
+                            IconSearch { stroke: Theme.c.subtext0; }
+                        }
+                        TextInput {
+                            text <=> root.palette-query;
+                            color: Theme.c.text;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            edited => { root.update-palette-query(self.text); }
+                            accepted => { root.execute-palette-item(root.palette-selected); }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    vertical-stretch: 1;
+                    spacing: 3px;
+
+                    for item[idx] in root.palette-items: Rectangle {
+                        height: 30px;
+                        border-radius: 5px;
+                        background: idx == root.palette-selected ? Theme.c.surface1 : pal-touch.has-hover ? Theme.c.surface0 : transparent;
+
+                        pal-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.execute-palette-item(idx); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            Text {
+                                text: item.label;
+                                color: idx == root.palette-selected ? Theme.c.mauve : Theme.c.text;
+                                font-size: 13px;
+                                font-weight: idx == root.palette-selected ? 700 : 400;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: item.detail;
+                                color: Theme.c.subtext0;
+                                font-size: 11px;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    Rectangle { vertical-stretch: 1; }
+                }
+            }
+        }
+    }
+
+    // Fenêtre À propos + Mention Slint (conformité licence)
+    if root.show-about: Rectangle {
+        width: root.width;
+        height: root.height;
+        background: #00000060;
+
+        TouchArea {
+            clicked => { root.show-about = false; }
+        }
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 380px;
+            height: 270px;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.c.surface2;
+            background: Theme.c.mantle;
+
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 18px;
+                spacing: 10px;
+                alignment: center;
+
+                Text {
+                    text: "Mon IDE — Édition Pop!_OS Wayland";
+                    color: Theme.c.text;
+                    font-size: 16px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                }
+
+                Text {
+                    text: @tr("Conçu en 100 % Rust + Slint 1.18.1\nSimple, lisible et ultra-rapide.");
+                    color: Theme.c.subtext0;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+                    AboutSlint { width: 140px; }
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 96px;
+                        height: 28px;
+                        border-radius: 5px;
+                        background: abt-close.has-hover ? Theme.c.surface1 : Theme.c.surface0;
+                        Text {
+                            text: @tr("Fermer");
+                            color: Theme.c.text;
+                            font-size: 12px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        abt-close := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.show-about = false; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

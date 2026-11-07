@@ -1,0 +1,28 @@
+# Rust build artifacts
+target/
+
+# Machine-local agent instructions and credentials
+AGENTS.md
+CLAUDE.md
+.claude/
+.impeccable/
+.env
+.env.*
+!.env.example
+
+# Temporary and runtime files
+*.log
+*.ppm
+*.tmp.*
+nouveau_fichier.rs
+benchmark_1mo.rs
+
+# Flatpak builder cache
+.flatpak-builder/
+build-dir/
+repo/
+
+# OS clutter
+.DS_Store
+Thumbs.db
+desktop.ini

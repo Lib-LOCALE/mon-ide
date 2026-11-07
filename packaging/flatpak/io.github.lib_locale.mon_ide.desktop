@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Mon IDE
+Comment=Minimalist native Rust and Slint IDE for Linux Wayland
+Exec=mon-ide %F
+Terminal=false
+Type=Application
+Categories=Development;IDE;TextEditor;
+StartupNotify=true
+StartupWMClass=io.github.lib_locale.mon_ide

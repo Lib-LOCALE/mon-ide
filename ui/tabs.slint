@@ -1,0 +1,143 @@
+import { Theme } from "theme.slint";
+import { IconFile, IconClose, IconPlus } from "icons.slint";
+
+export struct UiTab {
+    title: string,
+    path: string,
+    dirty: bool,
+    active: bool,
+}
+
+export component TabsBar inherits Rectangle {
+    in property <[UiTab]> tabs;
+    callback select-tab(int);
+    callback close-tab(int);
+    callback new-tab();
+
+    height: 38px;
+    background: Theme.c.mantle;
+
+    HorizontalLayout {
+        spacing: 2px;
+        padding-left: 6px;
+        padding-right: 8px;
+
+        for tab[idx] in root.tabs: Rectangle {
+            width: tab.dirty ? 215px : 185px;
+            height: 38px;
+            background: tab.active ? Theme.c.base : tab-touch.has-hover ? Theme.c.surface0 : Theme.c.mantle;
+
+            // Ligne d'accentuation fine 2px en haut de l'onglet actif
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: tab.active ? 2px : 0px;
+                background: Theme.c.mauve;
+            }
+
+            tab-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.select-tab(idx); }
+            }
+
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 8px;
+                spacing: 6px;
+
+                VerticalLayout {
+                    alignment: center;
+                    IconFile {
+                        stroke: tab.active ? Theme.c.mauve : Theme.c.subtext0;
+                    }
+                }
+
+                Text {
+                    text: tab.title;
+                    color: tab.active ? Theme.c.text : Theme.c.subtext0;
+                    font-size: Theme.ui-font-size;
+                    font-weight: tab.active ? 700 : 400;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+
+                if tab.dirty: Rectangle {
+                    width: 68px;
+                    height: 18px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 9px;
+                    background: Theme.c.surface1;
+                    Text {
+                        text: @tr("À sauver");
+                        color: Theme.c.peach;
+                        font-size: 10px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle {
+                    width: 22px;
+                    height: 22px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 4px;
+                    background: close-touch.has-hover ? Theme.c.surface1 : transparent;
+
+                    IconClose {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        stroke: close-touch.has-hover ? Theme.c.red : Theme.c.subtext0;
+                    }
+
+                    close-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.close-tab(idx); }
+                    }
+                }
+            }
+        }
+
+        // Bouton explicite "+ Nouveau fichier"
+        Rectangle {
+            width: 132px;
+            height: 28px;
+            y: 5px;
+            border-radius: 5px;
+            background: new-touch.has-hover ? Theme.c.surface1 : Theme.c.surface0;
+
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 5px;
+                alignment: center;
+
+                VerticalLayout {
+                    alignment: center;
+                    IconPlus {
+                        stroke: Theme.c.mauve;
+                    }
+                }
+
+                Text {
+                    text: @tr("Nouveau fichier");
+                    color: Theme.c.text;
+                    font-size: 11px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+            }
+
+            new-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.new-tab(); }
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+    }
+}

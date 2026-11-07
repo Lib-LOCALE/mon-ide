@@ -1,0 +1,76 @@
+[package]
+name = "mon-ide"
+version = "0.1.0"
+description = "IDE natif minimaliste Rust + Slint pour Pop!_OS (Wayland, Catppuccin, 100% Rust)"
+edition = "2024"
+rust-version = "1.92"
+license = "MIT"
+
+[workspace]
+members = [
+    "crates/editor-core",
+    "crates/editor-view",
+    "crates/syntax",
+    "crates/lsp-client",
+    "crates/workspace",
+    "crates/search",
+    "crates/git",
+    "crates/terminal",
+    "crates/settings",
+    "crates/platform-linux",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+ropey = "1.6"
+syntect = { version = "5.3", default-features = false, features = ["default-fancy"] }
+ignore = "0.4"
+nucleo-matcher = "0.3"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+unicode-segmentation = "1.12"
+arboard = { version = "3.6", default-features = false, features = ["wayland-data-control"] }
+
+[dependencies]
+editor-core = { path = "crates/editor-core" }
+editor-view = { path = "crates/editor-view" }
+syntax = { path = "crates/syntax" }
+lsp-client = { path = "crates/lsp-client" }
+workspace = { path = "crates/workspace" }
+search = { path = "crates/search" }
+git = { path = "crates/git" }
+terminal = { path = "crates/terminal" }
+settings = { path = "crates/settings" }
+platform-linux = { path = "crates/platform-linux" }
+
+slint = { version = "=1.18.1", default-features = false, features = [
+    "std",
+    "compat-1-18",
+    "backend-winit-wayland",
+    "renderer-femtovg",
+    "renderer-software",
+    "accessibility",
+    "unstable-winit-030",
+] }
+arboard.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[build-dependencies]
+slint-build = "=1.18.1"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
