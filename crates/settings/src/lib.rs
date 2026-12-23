@@ -3,12 +3,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct IdeSettings {
     pub theme: String,
     pub font_size: u32,
     pub tab_size: usize,
     pub autosave: bool,
-    pub host_execution_mode: bool,
     pub show_sidebar: bool,
     pub show_terminal: bool,
     pub open_files: Vec<PathBuf>,
@@ -18,13 +18,12 @@ pub struct IdeSettings {
 impl Default for IdeSettings {
     fn default() -> Self {
         Self {
-            theme: "mocha".to_string(),
+            theme: "frappe".to_string(),
             font_size: 14,
             tab_size: 4,
             autosave: false,
-            host_execution_mode: false,
             show_sidebar: true,
-            show_terminal: true,
+            show_terminal: false,
             open_files: Vec::new(),
             active_file: None,
         }
@@ -33,11 +32,14 @@ impl Default for IdeSettings {
 
 impl IdeSettings {
     pub fn config_path() -> Option<PathBuf> {
-        std::env::var_os("XDG_CONFIG_HOME")
+        #[cfg(windows)]
+        let dossier = std::env::var_os("APPDATA").map(PathBuf::from);
+        #[cfg(not(windows))]
+        let dossier = std::env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-            .map(|dir| dir.join("io.github.lib_locale.mon_ide/settings.json"))
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
+        dossier.map(|dir| dir.join("io.github.lib_locale.mon_ide/settings.json"))
     }
 
     pub fn load() -> Self {

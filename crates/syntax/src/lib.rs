@@ -1,8 +1,11 @@
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use syntect::easy::HighlightLines;
-use syntect::highlighting::{FontStyle, Style, Theme, ThemeSet};
-use syntect::parsing::{SyntaxReference, SyntaxSet};
+use std::str::FromStr;
+use syntect::highlighting::{
+    Color, FontStyle, HighlightState, Highlighter, RangedHighlightIterator, ScopeSelectors,
+    StyleModifier, Theme, ThemeItem, ThemeSettings,
+};
+use syntect::parsing::{ParseState, ScopeStack, SyntaxReference, SyntaxSet};
 
 /// Variantes officielles Catppuccin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -130,10 +133,28 @@ pub struct StyledSpan {
     pub italic: bool,
 }
 
-/// Moteur de coloration 100 % Rust basé sur `syntect` (`default-fancy`).
+/// Au-delà, une ligne (fichier compressé, données) est affichée sans couleur et coupée.
+const LIGNE_MAX: usize = 4_000;
+
+/// État de l'analyse avant une ligne : permet de reprendre la coloration à cet endroit.
+#[derive(Debug, Clone)]
+pub struct EtatColoration {
+    analyse: Option<ParseState>,
+    couleurs: HighlightState,
+}
+
+impl EtatColoration {
+    /// Vrai pour un fichier texte brut (pas de grammaire à analyser).
+    pub fn est_brut(&self) -> bool {
+        self.analyse.is_none()
+    }
+}
+
+/// Moteur de coloration 100 % Rust : grammaires `two-face` (Rust, Svelte, TypeScript, TOML…)
+/// et un thème construit directement avec les couleurs Catppuccin.
 pub struct SyntaxEngine {
     syntax_set: SyntaxSet,
-    theme_set: ThemeSet,
+    themes: [Theme; 4],
 }
 
 impl Default for SyntaxEngine {
@@ -142,217 +163,195 @@ impl Default for SyntaxEngine {
     }
 }
 
+fn theme(p: &SyntaxPalette) -> Theme {
+    let couleur = |c: (u8, u8, u8)| Color {
+        r: c.0,
+        g: c.1,
+        b: c.2,
+        a: 255,
+    };
+    let regles = [
+        ("punctuation", p.subtext, None),
+        ("keyword, storage", p.keyword, None),
+        ("keyword.operator", p.operator, None),
+        ("constant", p.number, None),
+        ("string, markup.raw", p.string, None),
+        ("constant.character.escape", p.macro_name, None),
+        (
+            "entity.name.function, support.function, variable.function, entity.name.tag, markup.underline.link",
+            p.function,
+            None,
+        ),
+        (
+            "support.type.property-name, meta.mapping.key string",
+            p.function,
+            None,
+        ),
+        (
+            "entity.name.type, entity.name.class, entity.name.struct, entity.name.enum, entity.name.trait, entity.name.impl, support.type, support.class, entity.other.attribute-name",
+            p.type_name,
+            None,
+        ),
+        ("support.macro, entity.name.macro", p.macro_name, None),
+        ("markup.heading", p.keyword, Some(FontStyle::BOLD)),
+        ("markup.bold", p.text, Some(FontStyle::BOLD)),
+        (
+            "comment, punctuation.definition.comment",
+            p.comment,
+            Some(FontStyle::ITALIC),
+        ),
+    ];
+    Theme {
+        settings: ThemeSettings {
+            foreground: Some(couleur(p.text)),
+            ..Default::default()
+        },
+        scopes: regles
+            .into_iter()
+            .map(|(portee, c, font_style)| ThemeItem {
+                scope: ScopeSelectors::from_str(portee).expect("portée de thème valide"),
+                style: StyleModifier {
+                    foreground: Some(couleur(c)),
+                    background: None,
+                    font_style,
+                },
+            })
+            .collect(),
+        ..Default::default()
+    }
+}
+
 impl SyntaxEngine {
     pub fn new() -> Self {
-        let syntax_set = SyntaxSet::load_defaults_newlines();
-        let theme_set = ThemeSet::load_defaults();
-        // Pré-compiler les grammaires courantes (Rust, TOML) dès l'initialisation
-        // afin d'éviter la compilation lazy (~180 ms en debug) au premier rendu.
-        if let Some(rs) = syntax_set.find_syntax_by_extension("rs")
-            && let Some(theme) = theme_set.themes.get("base16-mocha.dark")
-        {
-            let mut h = HighlightLines::new(rs, theme);
-            let _ = h.highlight_line("fn main() {}\n", &syntax_set);
-        }
         Self {
-            syntax_set,
-            theme_set,
+            syntax_set: two_face::syntax::extra_newlines(),
+            themes: CatppuccinFlavor::all().map(|f| theme(&f.syntax_colors())),
         }
     }
 
-    pub fn detect_language_name(&self, path: Option<&Path>) -> String {
-        if let Some(p) = path {
-            if p.extension().and_then(|e| e.to_str()) == Some("slint") {
-                return "Slint".to_string();
-            }
-            if p.extension().and_then(|e| e.to_str()) == Some("toml") {
-                return "TOML".to_string();
-            }
-            if let Some(syntax) = self.syntax_set.find_syntax_for_file(p).ok().flatten() {
-                return syntax.name.clone();
-            }
+    /// Moteur dont la grammaire de `path` est déjà compilée (100 à 200 ms, à faire hors écran).
+    pub fn prepare(path: Option<&Path>) -> Self {
+        let moteur = Self::new();
+        if let Some(texte) = path.and_then(|p| std::fs::read_to_string(p).ok()) {
+            let flavor = CatppuccinFlavor::default();
+            let mut etat = moteur.etat_initial(path, flavor);
+            moteur.colorier(&mut etat, flavor, texte.lines().take(80).map(String::from));
         }
-        "Rust".to_string()
+        moteur
+    }
+
+    /// Nom du langage affiché. Un type inconnu est du texte, jamais du Rust par défaut.
+    pub fn detect_language_name(&self, path: Option<&Path>) -> String {
+        if path
+            .and_then(|p| p.extension())
+            .is_some_and(|e| e == "slint")
+        {
+            return "Slint".into();
+        }
+        match self.resolve_syntax(path).name.as_str() {
+            "Plain Text" => "Texte".into(),
+            nom => nom.into(),
+        }
     }
 
     fn resolve_syntax(&self, path: Option<&Path>) -> &SyntaxReference {
-        if let Some(p) = path
-            && let Some(ext) = p.extension().and_then(|e| e.to_str())
-        {
-            match ext {
-                "slint" | "rs" => {
-                    if let Some(s) = self.syntax_set.find_syntax_by_extension("rs") {
-                        return s;
-                    }
-                }
-                "toml" => {
-                    if let Some(s) = self
-                        .syntax_set
-                        .find_syntax_by_extension("toml")
-                        .or_else(|| self.syntax_set.find_syntax_by_extension("ini"))
-                    {
-                        return s;
-                    }
-                }
-                _ => {}
-            }
-            if let Some(s) = self.syntax_set.find_syntax_by_extension(ext) {
-                return s;
-            }
-        }
-        self.syntax_set
-            .find_syntax_by_extension("rs")
+        let nom = path.and_then(|p| p.file_name()).and_then(|n| n.to_str());
+        let ext = path.and_then(|p| p.extension()).and_then(|e| e.to_str());
+        // Slint n'a pas de grammaire dans `two-face` ; celle de Rust en est la plus proche.
+        let ext = ext.map(|e| if e == "slint" { "rs" } else { e });
+        nom.into_iter()
+            .chain(ext)
+            .find_map(|cle| self.syntax_set.find_syntax_by_extension(cle))
             .unwrap_or_else(|| self.syntax_set.find_syntax_plain_text())
     }
 
-    fn base_theme(&self, flavor: CatppuccinFlavor) -> &Theme {
-        let key = if flavor.is_light() {
-            "InspiredGitHub"
-        } else {
-            "base16-mocha.dark"
-        };
-        self.theme_set
-            .themes
-            .get(key)
-            .or_else(|| self.theme_set.themes.values().next())
-            .expect("Thème syntect par défaut présent")
+    fn theme(&self, flavor: CatppuccinFlavor) -> &Theme {
+        let i = CatppuccinFlavor::all().iter().position(|f| *f == flavor);
+        &self.themes[i.unwrap_or(0)]
     }
 
-    /// Mappe les couleurs issues du thème syntect vers les teintes exactes Catppuccin.
-    fn map_to_catppuccin(
-        style: Style,
-        line_trim: &str,
-        palette: &SyntaxPalette,
-    ) -> (u8, u8, u8, bool, bool) {
-        let fg = style.foreground;
-        let italic = style.font_style.contains(FontStyle::ITALIC);
-        let bold = style.font_style.contains(FontStyle::BOLD);
-
-        if line_trim.starts_with("//") || italic {
-            return (
-                palette.comment.0,
-                palette.comment.1,
-                palette.comment.2,
-                false,
-                true,
-            );
-        }
-
-        // Classification heuristique douce des teintes base16-mocha / GitHub vers Catppuccin
-        let (r, g, b) = (fg.r, fg.g, fg.b);
-        let max_c = r.max(g).max(b);
-        let min_c = r.min(g).min(b);
-
-        if max_c.abs_diff(min_c) < 18 {
-            // Ton neutre : texte ou commentaire
-            if (r as u16 + g as u16 + b as u16) / 3 < 135 && !(palette.text.0 < 100) {
-                return (
-                    palette.comment.0,
-                    palette.comment.1,
-                    palette.comment.2,
-                    false,
-                    true,
-                );
-            }
-            return (palette.text.0, palette.text.1, palette.text.2, bold, false);
-        }
-
-        let mapped = if r > g && b > g {
-            // Violet / Magenta -> Keyword (Mauve)
-            palette.keyword
-        } else if g > r && g >= b {
-            // Vert -> String (Green)
-            palette.string
-        } else if b > r && b >= g {
-            // Bleu / Cyan -> Function ou Macro
-            if g > 175 {
-                palette.macro_name
-            } else {
-                palette.function
-            }
-        } else if r > b && g > 170 {
-            // Jaune -> Type (Yellow)
-            palette.type_name
-        } else if r > g && g >= b {
-            // Orange / Rouge -> Number / Const (Peach)
-            palette.number
-        } else {
-            palette.text
-        };
-
-        (mapped.0, mapped.1, mapped.2, bold, italic)
-    }
-
-    /// Colorie une tranche de lignes visibles de manière fluide.
-    /// Pour garder une latence < 2 ms même en fin d'un fichier de 10 Mo, on réchauffe l'état
-    /// syntaxique sur un contexte borné de 40 lignes avant `start_line`.
-    pub fn highlight_visible_range<F>(
-        &self,
-        total_lines: usize,
-        start_line: usize,
-        end_line: usize,
-        path: Option<&Path>,
-        flavor: CatppuccinFlavor,
-        mut get_line: F,
-    ) -> Vec<Vec<StyledSpan>>
-    where
-        F: FnMut(usize) -> String,
-    {
+    /// État au tout début d'un fichier.
+    pub fn etat_initial(&self, path: Option<&Path>, flavor: CatppuccinFlavor) -> EtatColoration {
         let syntax = self.resolve_syntax(path);
-        let theme = self.base_theme(flavor);
-        let palette = flavor.syntax_colors();
-        let mut highlighter = HighlightLines::new(syntax, theme);
-
-        let warmup_start = start_line.saturating_sub(8);
-        for line_idx in warmup_start..start_line.min(total_lines) {
-            let mut l = get_line(line_idx);
-            l.push('\n');
-            let _ = highlighter.highlight_line(&l, &self.syntax_set);
+        let analyse = (syntax.name != "Plain Text").then(|| ParseState::new(syntax));
+        EtatColoration {
+            analyse,
+            couleurs: HighlightState::new(&Highlighter::new(self.theme(flavor)), ScopeStack::new()),
         }
+    }
 
-        let mut output = Vec::with_capacity(end_line.saturating_sub(start_line));
-        for line_idx in start_line..end_line.min(total_lines) {
-            let raw_line = get_line(line_idx);
-            let trimmed = raw_line.trim_start();
-            // Remplacer les tabulations par 4 espaces pour l'alignement monospace
-            let expanded = raw_line.replace('\t', "    ");
-            let mut line_with_nl = expanded.clone();
-            line_with_nl.push('\n');
-
-            let mut spans = Vec::new();
-            match highlighter.highlight_line(&line_with_nl, &self.syntax_set) {
-                Ok(ranges) => {
-                    for (style, token_str) in ranges {
-                        let clean = token_str.trim_end_matches(&['\n', '\r'][..]);
-                        if clean.is_empty() {
-                            continue;
-                        }
-                        let (r, g, b, bold, italic) =
-                            Self::map_to_catppuccin(style, trimmed, &palette);
-                        spans.push(StyledSpan {
-                            text: clean.to_string(),
-                            r,
-                            g,
-                            b,
-                            bold,
-                            italic,
-                        });
-                    }
-                }
-                Err(_) => {
-                    spans.push(StyledSpan {
-                        text: expanded,
-                        r: palette.text.0,
-                        g: palette.text.1,
-                        b: palette.text.2,
+    /// Colorie des lignes qui se suivent et fait avancer `etat` jusqu'après la dernière.
+    pub fn colorier(
+        &self,
+        etat: &mut EtatColoration,
+        flavor: CatppuccinFlavor,
+        lignes: impl Iterator<Item = String>,
+    ) -> Vec<Vec<StyledSpan>> {
+        let surligneur = Highlighter::new(self.theme(flavor));
+        let texte = flavor.syntax_colors().text;
+        lignes
+            .map(|ligne| {
+                let sans_couleur = |text: String| {
+                    vec![StyledSpan {
+                        text,
+                        r: texte.0,
+                        g: texte.1,
+                        b: texte.2,
                         bold: false,
                         italic: false,
+                    }]
+                };
+                if ligne.len() > LIGNE_MAX {
+                    let mut debut: String = ligne.chars().take(LIGNE_MAX).collect();
+                    debut.push('…');
+                    return sans_couleur(debut.replace('\t', "    "));
+                }
+                let Some(analyse) = etat.analyse.as_mut() else {
+                    return sans_couleur(ligne.replace('\t', "    "));
+                };
+                let avec_fin = format!("{ligne}\n");
+                let Ok(ops) = analyse.parse_line(&avec_fin, &self.syntax_set) else {
+                    return sans_couleur(ligne.replace('\t', "    "));
+                };
+                let mut spans: Vec<StyledSpan> = Vec::new();
+                for (style, bout, _) in
+                    RangedHighlightIterator::new(&mut etat.couleurs, &ops, &avec_fin, &surligneur)
+                {
+                    let bout = bout.trim_end_matches('\n');
+                    if bout.is_empty() {
+                        continue;
+                    }
+                    let text = bout.replace('\t', "    ");
+                    let r = style.foreground.r;
+                    let g = style.foreground.g;
+                    let b = style.foreground.b;
+                    let bold = style.font_style.contains(FontStyle::BOLD);
+                    let italic = style.font_style.contains(FontStyle::ITALIC);
+                    if let Some(dernier) = spans.last_mut()
+                        && ((
+                            dernier.r,
+                            dernier.g,
+                            dernier.b,
+                            dernier.bold,
+                            dernier.italic,
+                        ) == (r, g, b, bold, italic)
+                            || text.bytes().all(|c| c == b' '))
+                    {
+                        dernier.text.push_str(&text);
+                        continue;
+                    }
+                    spans.push(StyledSpan {
+                        text,
+                        r,
+                        g,
+                        b,
+                        bold,
+                        italic,
                     });
                 }
-            }
-            output.push(spans);
-        }
-        output
+                spans
+            })
+            .collect()
     }
 }
 
@@ -360,30 +359,81 @@ impl SyntaxEngine {
 mod tests {
     use super::*;
 
-    #[test]
-    fn highlights_rust_code_across_all_four_catppuccin_flavors() {
-        let engine = SyntaxEngine::new();
-        let lines = [
-            "// Commentaire de test".to_string(),
-            "pub fn bonjour(nom: &str) -> usize {".to_string(),
-            "    println!(\"Bonjour {}\", nom);".to_string(),
-            "    42".to_string(),
-            "}".to_string(),
-        ];
+    fn colorier(nom: &str, texte: &str, flavor: CatppuccinFlavor) -> Vec<Vec<StyledSpan>> {
+        let moteur = SyntaxEngine::new();
+        let mut etat = moteur.etat_initial(Some(Path::new(nom)), flavor);
+        moteur.colorier(&mut etat, flavor, texte.lines().map(String::from))
+    }
 
+    fn couleur_de(lignes: &[Vec<StyledSpan>], mot: &str) -> (u8, u8, u8) {
+        let s = lignes
+            .iter()
+            .flatten()
+            .find(|s| s.text.contains(mot))
+            .unwrap_or_else(|| panic!("« {mot} » absent de {lignes:?}"));
+        (s.r, s.g, s.b)
+    }
+
+    #[test]
+    fn rust_garde_son_texte_et_prend_les_couleurs_du_theme() {
+        let source = "// note\npub fn bonjour() -> usize {\n    println!(\"Salut\"); 42\n}";
         for flavor in CatppuccinFlavor::all() {
-            let rendered = engine.highlight_visible_range(
-                lines.len(),
-                0,
-                lines.len(),
-                Some(Path::new("main.rs")),
-                flavor,
-                |idx| lines[idx].clone(),
+            let p = flavor.syntax_colors();
+            let lignes = colorier("main.rs", source, flavor);
+            for (rendu, attendu) in lignes.iter().zip(source.lines()) {
+                let texte: String = rendu.iter().map(|s| s.text.as_str()).collect();
+                assert_eq!(texte, attendu);
+            }
+            assert_eq!(couleur_de(&lignes, "note"), p.comment);
+            assert_eq!(couleur_de(&lignes, "bonjour"), p.function);
+            assert_eq!(couleur_de(&lignes, "Salut"), p.string);
+            assert_eq!(couleur_de(&lignes, "42"), p.number);
+        }
+    }
+
+    #[test]
+    fn les_langages_de_nos_projets_sont_reconnus() {
+        let moteur = SyntaxEngine::new();
+        for (fichier, langage) in [
+            ("App.svelte", "Svelte"),
+            ("a.ts", "TypeScript"),
+            ("Cargo.toml", "TOML"),
+            ("a.slint", "Slint"),
+            ("LISEZMOI.inconnu", "Texte"),
+        ] {
+            assert_eq!(
+                moteur.detect_language_name(Some(Path::new(fichier))),
+                langage
             );
-            assert_eq!(rendered.len(), 5);
-            assert!(!rendered[1].is_empty());
-            let reconstructed: String = rendered[1].iter().map(|s| s.text.as_str()).collect();
-            assert_eq!(reconstructed, lines[1]);
+        }
+        assert_eq!(moteur.detect_language_name(None), "Texte");
+    }
+
+    #[test]
+    fn une_ligne_geante_est_coupee() {
+        let lignes = colorier("a.js", &"x".repeat(100_000), CatppuccinFlavor::Mocha);
+        assert_eq!(lignes[0][0].text.chars().count(), LIGNE_MAX + 1);
+    }
+
+    #[test]
+    fn les_spans_adjacents_et_espaces_sont_fusionnes() {
+        let source = "pub fn calculer_valeur(x: usize, y: usize) -> usize { x + y }";
+        let lignes = colorier("a.rs", source, CatppuccinFlavor::Mocha);
+        let spans = &lignes[0];
+        let reconstruit: String = spans.iter().map(|s| s.text.as_str()).collect();
+        assert_eq!(reconstruit, source);
+        for paire in spans.windows(2) {
+            let a = &paire[0];
+            let b = &paire[1];
+            assert_ne!(
+                (a.r, a.g, a.b, a.bold, a.italic),
+                (b.r, b.g, b.b, b.bold, b.italic),
+                "deux spans consécutifs ont le même style : {a:?} / {b:?}"
+            );
+            assert!(
+                !b.text.bytes().all(|c| c == b' '),
+                "un span d'espaces n'a pas été fusionné dans le précédent : {a:?} / {b:?}"
+            );
         }
     }
 }

@@ -1,6 +1,6 @@
 [Desktop Entry]
 Name=Mon IDE
-Comment=Minimalist native Rust and Slint IDE for Linux Wayland
+Comment=Simple and very fast code viewer and editor
 Exec=mon-ide %F
 Terminal=false
 Type=Application

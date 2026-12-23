@@ -1532,13 +1532,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "git"
-version = "0.1.0"
-dependencies = [
- "serde",
-]
-
-[[package]]
 name = "gl_generator"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2549,14 +2542,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
-name = "lsp-client"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "lyon_algorithms"
 version = "1.0.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2649,20 +2634,16 @@ dependencies = [
 
 [[package]]
 name = "mon-ide"
-version = "0.1.0"
+version = "26.12.1"
 dependencies = [
  "arboard",
  "editor-core",
  "editor-view",
- "git",
- "lsp-client",
- "platform-linux",
  "search",
- "serde",
- "serde_json",
  "settings",
  "slint",
  "slint-build",
+ "swash",
  "syntax",
  "terminal",
  "workspace",
@@ -3422,13 +3403,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
-name = "platform-linux"
-version = "0.1.0"
-dependencies = [
- "serde",
-]
-
-[[package]]
 name = "plist"
 version = "1.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3900,7 +3874,6 @@ dependencies = [
 name = "search"
 version = "0.1.0"
 dependencies = [
- "ignore",
  "nucleo-matcher",
  "serde",
 ]
@@ -4369,6 +4342,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "syntect",
+ "two-face",
 ]
 
 [[package]]
@@ -4443,9 +4417,6 @@ dependencies = [
 [[package]]
 name = "terminal"
 version = "0.1.0"
-dependencies = [
- "serde",
-]
 
 [[package]]
 name = "text-size"
@@ -4713,6 +4684,17 @@ name = "ttf-parser"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
+
+[[package]]
+name = "two-face"
+version = "0.5.3+bat-0.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8476eba391d01c32d3ef40325aa305a890d797aa57d906d14ac632479ceb22b5"
+dependencies = [
+ "serde",
+ "serde_derive",
+ "syntect",
+]
 
 [[package]]
 name = "typed-index-collections"
