@@ -1,7 +1,7 @@
 <p align="center"><img src="assets/logo.svg" alt="Mon IDE" width="104"></p>
 <h1 align="center">Mon IDE</h1>
 
-<p align="center">A minimalist, human-friendly code editor and Rust IDE for Linux and Wayland.<br>Written in pure Rust, built with Slint, powered by Ropey and Catppuccin.</p>
+<p align="center">A simple, very fast code viewer and editor for Windows and Linux.<br>Written in pure Rust with Slint.</p>
 
 <p align="center">
   <a href="https://github.com/Lib-LOCALE/mon-ide/actions/workflows/ci.yml"><img src="https://github.com/Lib-LOCALE/mon-ide/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -9,42 +9,33 @@
   <a href="https://github.com/Lib-LOCALE/mon-ide/releases"><img src="https://img.shields.io/github/v/release/Lib-LOCALE/mon-ide?include_prereleases" alt="Latest preview"></a>
 </p>
 
-![Mon IDE editor with multi-line mouse selection and Catppuccin Mocha](docs/screenshots/editor-mocha.png)
+![Mon IDE reading a Rust file](docs/screenshots/lecture.png)
 
 ## What you can do
 
-- Edit source files of **1 MB+ (`34,000+` lines)** with $O(\log N)$ insertions and deletions through a virtualised [`ropey::Rope`](crates/editor-core/src/lib.rs) buffer and a per-line syntax token cache.
-- Highlight code in pure Rust (zero C/Oniguruma dependencies) using [`syntect`](crates/syntax/src/lib.rs) (`default-fancy`) mapped to the four official **Catppuccin** palettes (**Mocha**, **Latte**, **Frappé** and **Macchiato**).
-- Select single or multiple lines with the mouse (drag across text or click/drag in the line-number gutter) and use the floating contextual action bar (**Copy**, **Cut**, **Paste**, **Delete**, **Select all**).
-- Navigate and act without memorising shortcuts thanks to plain-language top actions (**New**, **Save**, **Undo**, **Redo**, **Find word**, **Run program**, **`A-` / `A+` text zoom** and a 3-step **Simple guide** banner).
-- Search files and actions instantaneously through a fuzzy command palette powered by [`nucleo-matcher`](crates/search/src/lib.rs), or verify and test Rust projects from the bottom command panel (with optional `flatpak-spawn --host` bridge).
+- Open a file, a line or a project: `mon-ide FILE`, `mon-ide FILE:LINE` or `mon-ide FOLDER`. A second launch reuses the open window.
+- Read first: files open read-only. **Modifier** turns editing on, and the same button then saves.
+- Follow files as another program changes them. Your unsaved edits are never overwritten without asking.
+- Find in the file, replace, jump to any project file with Ctrl+P, and zoom the text.
+- Choose between the four Catppuccin palettes (Frappé by default).
 
-<details>
-<summary>Appearance and Catppuccin palettes</summary>
+Each letter is drawn once, then copied, and each visible line is an image. Syntax colours and the project tree load after the first frame.
 
-### Catppuccin Latte (light mode, enlarged text and 3-step guide banner)
-![Mon IDE in Catppuccin Latte light mode](docs/screenshots/editor-latte.png)
-
-### Catppuccin Frappé (fuzzy command palette)
-![Mon IDE command palette in Catppuccin Frappé](docs/screenshots/palette-frappe.png)
-
-### Catppuccin Macchiato (1 MB / 34,200-line virtualised benchmark)
-![Mon IDE 1 MB virtualised benchmark in Catppuccin Macchiato](docs/screenshots/benchmark-macchiato.png)
-
-</details>
+![Editing and replacing](docs/screenshots/modification.png)
 
 ## Install
 
-**Mon IDE is a 0.1 preview.** Build it from source below or package it as a Linux Flatpak using [`packaging/flatpak/io.github.lib_locale.mon_ide.yml`](packaging/flatpak/io.github.lib_locale.mon_ide.yml).
+Build it from source below or package it as a Linux Flatpak using [`packaging/flatpak/io.github.lib_locale.mon_ide.yml`](packaging/flatpak/io.github.lib_locale.mon_ide.yml).
 
 | Platform | Run |
 | --- | --- |
+| Windows | Build with `cargo build --release --locked` and run `target\release\mon-ide.exe .` |
 | Linux Wayland (native) | Build with `cargo build --release --locked` and run `./target/release/mon-ide .` |
 | Linux Flatpak | Build with `flatpak-builder` from `packaging/flatpak/io.github.lib_locale.mon_ide.yml`, then run `flatpak run io.github.lib_locale.mon_ide` |
 
 ## Build from source
 
-Use Rust **1.92 or newer** and the standard Linux Wayland development libraries.
+Use Rust **1.92 or newer**. Linux also needs the Wayland development libraries below.
 
 ```sh
 git clone https://github.com/Lib-LOCALE/mon-ide.git
@@ -69,24 +60,22 @@ If GPU acceleration is unavailable in a headless or container environment, selec
 | Action | Shortcut | Action | Shortcut |
 | --- | --- | --- | --- |
 | Quick open file | Ctrl+P | Command palette | Ctrl+Shift+P |
-| Save active file | Ctrl+S | Find & replace | Ctrl+F |
+| Edit or read-only | Ctrl+E | Save | Ctrl+S |
+| Find | Ctrl+F | New file | Ctrl+N |
 | Undo / Redo | Ctrl+Z / Ctrl+Y | Select all | Ctrl+A |
-| Copy / Cut / Paste | Ctrl+C / Ctrl+X / Ctrl+V | Zoom text in / out | Ctrl++ / Ctrl+- |
-| Toggle file explorer | Ctrl+B | 1 MB Rope benchmark | Ctrl+Shift+B |
-
-All primary actions are also available as one-click buttons in the top bar and the contextual selection bar.
+| Copy / Cut / Paste | Ctrl+C / Ctrl+X / Ctrl+V | Zoom text | Ctrl++ / Ctrl+- |
+| Show or hide files | Ctrl+B | Close a panel | Esc |
 
 ## Local data
 
-Preferences (active Catppuccin palette, font size, open tabs and Flatpak host-mode toggle) are stored in a human-readable JSON file:
+Preferences (palette and text size) are stored in a human-readable JSON file:
 
 | Platform | Configuration file |
 | --- | --- |
+| Windows | `%APPDATA%\io.github.lib_locale.mon_ide\settings.json` |
 | Linux | `$XDG_CONFIG_HOME/io.github.lib_locale.mon_ide/settings.json` (defaults to `~/.config/io.github.lib_locale.mon_ide/settings.json`) |
 
-## Project status
-
-**0.1 preview.** Linux/Wayland (including Pop!_OS COSMIC) is the primary target platform. The workspace is organised into 10 focused Rust crates under [`crates/`](crates/) with zero Electron, Chromium, WebKit, JavaScript or C syntax-parser dependencies.
+While a window is open, `fenetre.txt` in the same folder holds its loopback port and a random token, so that later launches can reach it.
 
 ## Development
 
@@ -94,7 +83,7 @@ Preferences (active Catppuccin palette, font size, open tabs and Flatpak host-mo
 cargo test --locked --workspace
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
-cargo run -- --smoke-test
+cargo run -- --smoke-test src/app.rs
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the crate architecture and [Issues](https://github.com/Lib-LOCALE/mon-ide/issues) for bug reports. For security issues, see the [security policy](SECURITY.md).

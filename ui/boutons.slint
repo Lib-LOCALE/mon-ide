@@ -1,0 +1,63 @@
+import { Theme } from "theme.slint";
+
+export component Bouton inherits Rectangle {
+    in property <string> libelle;
+    in property <bool> principal: false;
+    in property <bool> actif: true;
+    out property <bool> survol: zone.has-hover;
+    callback clicked();
+
+    height: 30px;
+    border-radius: 7px;
+    border-width: 1px;
+    border-color: root.principal ? Theme.c.surface1 : Theme.c.surface0;
+    background: zone.has-hover ? Theme.c.surface1 : root.principal ? Theme.c.surface0 : Theme.c.mantle;
+    opacity: root.actif ? 1 : 0.5;
+    accessible-role: button;
+    accessible-label: root.libelle;
+    accessible-action-default => { root.clicked(); }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 7px;
+        VerticalLayout {
+            alignment: center;
+            @children
+        }
+        Text {
+            text: root.libelle;
+            color: Theme.c.text;
+            font-size: 12px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+
+    zone := TouchArea {
+        enabled: root.actif;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component BoutonIcone inherits Rectangle {
+    in property <string> libelle;
+    in property <bool> allume: false;
+    callback clicked();
+
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    background: zone.has-hover ? Theme.c.surface0 : root.allume ? Theme.c.base : transparent;
+    accessible-role: button;
+    accessible-label: root.libelle;
+    accessible-action-default => { root.clicked(); }
+
+    @children
+
+    zone := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}

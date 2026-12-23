@@ -34,7 +34,7 @@ fn integration_pipeline_1mb_buffer_to_slint_tokens_under_budget() {
     viewport.ensure_cursor_visible(buffer.cursor(), buffer.line_count());
 
     let t_render = std::time::Instant::now();
-    let visible = viewport.build_visible_lines(&buffer, &syntax, CatppuccinFlavor::Mocha);
+    let visible = viewport.build_visible_lines(&buffer, Some(&syntax), CatppuccinFlavor::Mocha);
     let render_elapsed = t_render.elapsed();
 
     assert_eq!(visible.len(), 34);

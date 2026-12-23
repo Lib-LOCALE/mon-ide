@@ -1,5 +1,6 @@
 use ropey::Rope;
 use serde::{Deserialize, Serialize};
+use std::cell::Cell;
 use std::fs;
 use std::path::{Path, PathBuf};
 use unicode_segmentation::UnicodeSegmentation;
@@ -56,6 +57,10 @@ pub struct TextBuffer {
     selection: Selection,
     desired_column: usize,
     dirty: bool,
+    /// Taille de l'historique au dernier enregistrement ; `None` si cet état n'est plus atteignable.
+    enregistre_a: Option<usize>,
+    /// Première ligne touchée depuis le dernier affichage (la coloration repart de là).
+    modifie_depuis: Cell<Option<usize>>,
     version: u64,
     undo_stack: Vec<EditOperation>,
     redo_stack: Vec<EditOperation>,
@@ -75,6 +80,8 @@ impl TextBuffer {
             selection: Selection::default(),
             desired_column: 0,
             dirty: false,
+            enregistre_a: Some(0),
+            modifie_depuis: Cell::new(None),
             version: 0,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
@@ -88,6 +95,8 @@ impl TextBuffer {
             selection: Selection::default(),
             desired_column: 0,
             dirty: false,
+            enregistre_a: Some(0),
+            modifie_depuis: Cell::new(None),
             version: 0,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
@@ -103,6 +112,8 @@ impl TextBuffer {
             selection: Selection::default(),
             desired_column: 0,
             dirty: false,
+            enregistre_a: Some(0),
+            modifie_depuis: Cell::new(None),
             version: 0,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
@@ -116,6 +127,7 @@ impl TextBuffer {
             fs::write(&tmp, content)?;
             fs::rename(&tmp, path)?;
             self.dirty = false;
+            self.enregistre_a = Some(self.undo_stack.len());
             Ok(())
         } else {
             Err(std::io::Error::new(
@@ -156,6 +168,36 @@ impl TextBuffer {
 
     pub fn is_dirty(&self) -> bool {
         self.dirty
+    }
+
+    fn noter_modification(&self, char_idx: usize) {
+        let ligne = self.rope.char_to_line(char_idx.min(self.rope.len_chars()));
+        let avant = self.modifie_depuis.get().unwrap_or(ligne);
+        self.modifie_depuis.set(Some(avant.min(ligne)));
+    }
+
+    /// Rend la première ligne modifiée depuis le dernier appel.
+    pub fn prendre_modification(&self) -> Option<usize> {
+        self.modifie_depuis.take()
+    }
+
+    /// Colonne à l'écran : une tabulation occupe 4 cases.
+    pub fn colonne_affichee(&self, ligne: usize, colonne: usize) -> usize {
+        let texte = self.line_text(ligne);
+        colonne + 3 * texte.chars().take(colonne).filter(|c| *c == '\t').count()
+    }
+
+    /// Inverse de [`Self::colonne_affichee`], pour un clic.
+    pub fn colonne_depuis_affichage(&self, ligne: usize, affichee: usize) -> usize {
+        let mut case = 0;
+        for (i, c) in self.line_text(ligne).chars().enumerate() {
+            let largeur = if c == '\t' { 4 } else { 1 };
+            if case + largeur > affichee {
+                return i + usize::from((affichee - case) * 2 > largeur);
+            }
+            case += largeur;
+        }
+        affichee
     }
 
     pub fn version(&self) -> u64 {
@@ -318,7 +360,11 @@ impl TextBuffer {
         let new_pos = self.char_idx_to_position(new_char_idx);
         self.selection = Selection::caret(new_pos);
         self.desired_column = new_pos.column;
+        if self.enregistre_a.is_some_and(|n| n > self.undo_stack.len()) {
+            self.enregistre_a = None;
+        }
         self.dirty = true;
+        self.noter_modification(start_idx);
         self.version = self.version.wrapping_add(1);
         self.redo_stack.clear();
         self.undo_stack.push(EditOperation {
@@ -623,7 +669,8 @@ impl TextBuffer {
         }
         self.selection = op.selection_before;
         self.desired_column = self.selection.head.column;
-        self.dirty = !self.undo_stack.is_empty();
+        self.dirty = self.enregistre_a != Some(self.undo_stack.len());
+        self.noter_modification(op.char_idx);
         self.version = self.version.wrapping_add(1);
         self.redo_stack.push(op);
         true
@@ -642,9 +689,10 @@ impl TextBuffer {
         }
         self.selection = op.selection_after;
         self.desired_column = self.selection.head.column;
-        self.dirty = true;
+        self.noter_modification(op.char_idx);
         self.version = self.version.wrapping_add(1);
         self.undo_stack.push(op);
+        self.dirty = self.enregistre_a != Some(self.undo_stack.len());
         true
     }
 
@@ -732,6 +780,32 @@ impl TextBuffer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn annuler_apres_enregistrement_signale_un_fichier_modifie() {
+        let chemin = std::env::temp_dir().join(format!("mon-ide-{}.txt", std::process::id()));
+        let mut buf = TextBuffer::from_text("a");
+        buf.insert_text("b");
+        buf.save_as(&chemin).unwrap();
+        assert!(!buf.is_dirty());
+        buf.undo();
+        assert!(buf.is_dirty());
+        buf.redo();
+        assert!(!buf.is_dirty());
+        buf.undo();
+        buf.insert_text("c");
+        assert!(buf.is_dirty());
+        std::fs::remove_file(chemin).unwrap();
+    }
+
+    #[test]
+    fn les_tabulations_gardent_le_curseur_sur_le_bon_caractere() {
+        let buf = TextBuffer::from_text("\tlet a;");
+        assert_eq!(buf.colonne_affichee(0, 1), 4);
+        assert_eq!(buf.colonne_depuis_affichage(0, 4), 1);
+        assert_eq!(buf.colonne_depuis_affichage(0, 7), 4);
+        assert_eq!(buf.colonne_depuis_affichage(0, 1), 0);
+    }
 
     #[test]
     fn rope_insert_delete_and_undo_redo_with_french_accents() {

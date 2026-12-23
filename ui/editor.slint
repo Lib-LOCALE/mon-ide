@@ -1,532 +1,196 @@
 import { Theme } from "theme.slint";
-import { IconClose } from "icons.slint";
-
-export struct UiToken {
-    text: string,
-    fg: color,
-    bold: bool,
-    italic: bool,
-}
+import { IconCopier } from "icons.slint";
+import { Bouton } from "boutons.slint";
 
 export struct UiEditorLine {
     line-index: int,
-    line-number: int,
     is-active: bool,
     has-cursor: bool,
     cursor-col: int,
     has-selection: bool,
     sel-start-col: int,
     sel-end-col: int,
-    tokens: [UiToken],
+    // Numéro et texte déjà dessinés, voir src/rendu.rs
+    numero: image,
+    rendu: image,
+    texte: string,
 }
 
 export component CodeEditorView inherits Rectangle {
     in property <[UiEditorLine]> visible-lines;
     in property <int> total-lines: 1;
     in property <int> first-visible-line: 0;
+    in property <int> first-col: 0;
     in property <int> visible-capacity: 30;
-    in property <length> line-height: Theme.code-line-height;
-    in property <length> char-width: Theme.code-char-width;
-    in property <length> font-size: Theme.code-font-size;
-
-    // Barre Rechercher / Remplacer intégrée
-    in-out property <bool> show-find-bar: false;
-    in-out property <string> find-query: "";
-    in-out property <string> replace-query: "";
-    in property <int> find-matches-count: 0;
-
-    // État de la sélection active pour les actions rapides à la souris
+    in property <length> line-height: 22px;
+    in property <length> char-width: 8px;
+    in property <float> echelle: 1;
     in property <bool> has-active-selection: false;
-    in property <string> selection-summary: "";
+    in property <bool> vide: false;
 
-    callback line-clicked(int, int, bool); // (line_index, column (-1 = gouttière), extend_selection)
-    callback scroll-lines(int);            // delta lignes (+3 / -3)
-    callback scroll-to-line(int);          // saut direct via la barre de défilement
+    callback resized(int, int);            // lignes et colonnes qui tiennent à l'écran
+    callback line-clicked(int, int, bool); // ligne, colonne (-1 = marge), étendre la sélection
+    callback scroll-lines(int);
+    callback scroll-cols(int);
+    callback scroll-to-line(int);
     callback copy-selection();
-    callback cut-selection();
-    callback paste-clipboard();
-    callback select-all-text();
-    callback delete-selection();
-    callback trigger-find-next();
-    callback trigger-replace-next();
-    callback trigger-replace-all();
-    callback close-find-bar();
+
+    property <length> marge: 66px;
+    property <length> haut: 8px;
 
     background: Theme.c.base;
     clip: true;
 
-    VerticalLayout {
-        spacing: 0px;
+    HorizontalLayout {
+        code := Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+            property <int> lignes: Math.max(1, Math.floor((self.height - root.haut) / root.line-height));
+            property <int> colonnes: Math.max(1, Math.floor((self.width - root.marge) / root.char-width));
+            init => { root.resized(self.lignes, self.colonnes); }
+            changed lignes => { root.resized(self.lignes, self.colonnes); }
+            changed colonnes => { root.resized(self.lignes, self.colonnes); }
 
-        // Barre Rechercher / Remplacer (Ctrl+F)
-        if root.show-find-bar: Rectangle {
-            height: 40px;
-            background: Theme.c.mantle;
-            border-width: 1px;
-            border-color: Theme.c.surface0;
+            for line[rang] in root.visible-lines: Rectangle {
+                y: root.haut + rang * root.line-height;
+                height: root.line-height;
+                background: line.is-active ? Theme.ligne : transparent;
+                accessible-role: text;
+                accessible-label: line.texte;
 
-            HorizontalLayout {
-                padding-left: 12px;
-                padding-right: 12px;
-                spacing: 8px;
-
-                Text {
-                    text: @tr("Chercher le mot :");
-                    color: Theme.c.subtext0;
-                    font-size: 12px;
-                    font-weight: 600;
-                    vertical-alignment: center;
+                Image {
+                    x: root.marge - 16px - self.width;
+                    y: 0px;
+                    source: line.numero;
+                    width: self.source.width * 1px / root.echelle;
+                    height: root.line-height;
                 }
 
                 Rectangle {
-                    width: 155px;
-                    height: 28px;
-                    y: 6px;
-                    border-radius: 5px;
-                    border-width: 1px;
-                    border-color: Theme.c.surface1;
-                    background: Theme.c.surface0;
-                    HorizontalLayout {
-                        padding-left: 8px;
-                        padding-right: 8px;
-                        find-input := TextInput {
-                            text <=> root.find-query;
-                            color: Theme.c.text;
-                            font-size: 12px;
-                            vertical-alignment: center;
-                            accepted => { root.trigger-find-next(); }
+                    x: root.marge;
+                    width: parent.width - self.x;
+                    clip: true;
+
+                    if line.has-selection: Rectangle {
+                        x: (line.sel-start-col - root.first-col) * root.char-width;
+                        width: max(1, line.sel-end-col - line.sel-start-col) * root.char-width;
+                        background: Theme.c.blue.with-alpha(0.3);
+                    }
+
+                    Image {
+                        x: -root.first-col * root.char-width;
+                        y: 0px;
+                        source: line.rendu;
+                        width: self.source.width * 1px / root.echelle;
+                        height: root.line-height;
+                    }
+
+                    if line.has-cursor: Rectangle {
+                        x: (line.cursor-col - root.first-col) * root.char-width;
+                        y: 2px;
+                        width: 2px;
+                        height: root.line-height - 4px;
+                        background: Theme.c.mauve;
+                    }
+                }
+            }
+
+            if root.vide: Text {
+                text: @tr("Choisir un fichier à gauche");
+                color: Theme.c.overlay0;
+                font-size: 14px;
+            }
+
+            souris := TouchArea {
+                property <int> derniere-ligne: -1;
+                property <int> derniere-colonne: -99;
+                property <length> reste-y;
+                property <length> reste-x;
+
+                mouse-cursor: self.mouse-x < root.marge ? default : text;
+
+                pure function ligne() -> int {
+                    return Math.max(0, root.first-visible-line + Math.floor((self.mouse-y - root.haut) / root.line-height));
+                }
+                pure function colonne() -> int {
+                    return self.mouse-x < root.marge ? -1 : root.first-col + Math.round((self.mouse-x - root.marge) / root.char-width);
+                }
+
+                // 20 px de molette ou de pavé tactile par ligne : un cran fait 3 lignes.
+                scroll-event(event) => {
+                    if event.modifiers.shift || event.delta-x != 0px {
+                        self.reste-x -= event.delta-x != 0px ? event.delta-x : event.delta-y;
+                        if abs(self.reste-x / 1px) >= 10 {
+                            root.scroll-cols(Math.round(self.reste-x / 10px));
+                            self.reste-x = 0px;
+                        }
+                        return accept;
+                    }
+                    self.reste-y -= event.delta-y;
+                    if abs(self.reste-y / 1px) >= 20 {
+                        root.scroll-lines(Math.round(self.reste-y / 20px));
+                        self.reste-y = 0px;
+                    }
+                    return accept;
+                }
+
+                pointer-event(event) => {
+                    if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                        self.derniere-ligne = self.ligne();
+                        self.derniere-colonne = self.colonne();
+                        root.line-clicked(self.derniere-ligne, self.derniere-colonne, event.modifiers.shift);
+                    }
+                }
+
+                moved => {
+                    if self.pressed {
+                        if self.mouse-y < root.haut {
+                            root.scroll-lines(-1);
+                        } else if self.mouse-y > self.height - 6px {
+                            root.scroll-lines(1);
+                        }
+                        if self.ligne() != self.derniere-ligne || self.colonne() != self.derniere-colonne {
+                            self.derniere-ligne = self.ligne();
+                            self.derniere-colonne = self.colonne();
+                            root.line-clicked(self.derniere-ligne, self.derniere-colonne, true);
                         }
                     }
                 }
+            }
 
-                Text {
-                    text: @tr("Remplacer par :");
-                    color: Theme.c.subtext0;
-                    font-size: 12px;
-                    font-weight: 600;
-                    vertical-alignment: center;
-                }
-
-                Rectangle {
-                    width: 150px;
-                    height: 28px;
-                    y: 6px;
-                    border-radius: 5px;
-                    border-width: 1px;
-                    border-color: Theme.c.surface1;
-                    background: Theme.c.surface0;
-                    HorizontalLayout {
-                        padding-left: 8px;
-                        padding-right: 8px;
-                        TextInput {
-                            text <=> root.replace-query;
-                            color: Theme.c.text;
-                            font-size: 12px;
-                            vertical-alignment: center;
-                            accepted => { root.trigger-replace-next(); }
-                        }
-                    }
-                }
-
-                // Bouton Occurrence suivante
-                Rectangle {
-                    width: 78px;
-                    height: 28px;
-                    y: 6px;
-                    border-radius: 5px;
-                    background: next-touch.has-hover ? Theme.c.surface1 : Theme.c.surface0;
-                    Text {
-                        text: @tr("Suivant");
-                        color: Theme.c.text;
-                        font-size: 12px;
-                        font-weight: 600;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    next-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.trigger-find-next(); }
-                    }
-                }
-
-                // Bouton Remplacer
-                Rectangle {
-                    width: 86px;
-                    height: 28px;
-                    y: 6px;
-                    border-radius: 5px;
-                    background: rep-touch.has-hover ? Theme.c.surface1 : Theme.c.surface0;
-                    Text {
-                        text: @tr("Remplacer");
-                        color: Theme.c.text;
-                        font-size: 12px;
-                        font-weight: 600;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    rep-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.trigger-replace-next(); }
-                    }
-                }
-
-                // Bouton Tout remplacer
-                Rectangle {
-                    width: 108px;
-                    height: 28px;
-                    y: 6px;
-                    border-radius: 5px;
-                    background: all-touch.has-hover ? Theme.c.mauve : Theme.c.surface0;
-                    Text {
-                        text: @tr("Tout remplacer");
-                        color: all-touch.has-hover ? Theme.c.crust : Theme.c.text;
-                        font-size: 12px;
-                        font-weight: 600;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    all-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.trigger-replace-all(); }
-                    }
-                }
-
-                Text {
-                    text: root.find-matches-count + @tr(" trouvé(s)");
-                    color: Theme.c.mauve;
-                    font-size: 12px;
-                    font-weight: 600;
-                    vertical-alignment: center;
-                }
-
-                Rectangle { horizontal-stretch: 1; }
-
-                Rectangle {
-                    width: 26px;
-                    height: 26px;
-                    y: 7px;
-                    border-radius: 5px;
-                    background: close-find.has-hover ? Theme.c.surface1 : transparent;
-                    IconClose {
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        stroke: Theme.c.subtext0;
-                    }
-                    close-find := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.close-find-bar(); }
-                    }
-                }
+            if root.has-active-selection && !souris.pressed: Bouton {
+                x: parent.width - self.width - 14px;
+                y: 10px;
+                width: self.preferred-width;
+                libelle: @tr("Copier");
+                clicked => { root.copy-selection(); }
+                IconCopier { }
             }
         }
 
-        // Zone principale du code virtualisé + barre de défilement proportionnelle
-        HorizontalLayout {
-            vertical-stretch: 1;
-            spacing: 0px;
+        Rectangle {
+            width: 12px;
 
             Rectangle {
-                horizontal-stretch: 1;
-                min-height: 120px;
-                background: Theme.c.base;
-                clip: true;
-
-                VerticalLayout {
-                    spacing: 0px;
-                    padding-top: 6px;
-
-                    for line in root.visible-lines: Rectangle {
-                        height: root.line-height;
-                        background: line.is-active ? Theme.c.surface0 : transparent;
-
-                        HorizontalLayout {
-                            spacing: 0px;
-
-                            // Gouttière des numéros de ligne (cliquable/glissable pour sélectionner des lignes entières)
-                            Rectangle {
-                                width: 58px;
-                                background: line.has-selection ? Theme.c.surface1 : line.is-active ? Theme.c.surface0 : Theme.c.mantle;
-
-                                Text {
-                                    width: parent.width - 12px;
-                                    height: parent.height;
-                                    text: line.line-number;
-                                    color: line.has-selection ? Theme.c.sapphire : line.is-active ? Theme.c.mauve : Theme.c.overlay0;
-                                    font-family: Theme.mono-font;
-                                    font-size: max(11px, root.font-size - 2px);
-                                    font-weight: line.is-active || line.has-selection ? 700 : 400;
-                                    horizontal-alignment: right;
-                                    vertical-alignment: center;
-                                }
-                            }
-
-                            // Zone de texte de la ligne avec tokens colorés, sélection et curseur
-                            Rectangle {
-                                horizontal-stretch: 1;
-                                clip: true;
-
-                                // Surbrillance continue et bien contrastée de la sélection
-                                if line.has-selection: Rectangle {
-                                    x: 12px + line.sel-start-col * root.char-width;
-                                    y: 0px;
-                                    width: max(1, line.sel-end-col - line.sel-start-col) * root.char-width;
-                                    height: root.line-height;
-                                    background: Theme.c.sapphire.with-alpha(0.28);
-                                    border-width: 1px;
-                                    border-color: Theme.c.sapphire.with-alpha(0.55);
-                                }
-
-                                // Séquence de tokens colorés par syntect
-                                HorizontalLayout {
-                                    x: 12px;
-                                    height: parent.height;
-                                    alignment: start;
-                                    spacing: 0px;
-
-                                    for tok in line.tokens: Text {
-                                        text: tok.text;
-                                        color: tok.fg;
-                                        font-family: Theme.mono-font;
-                                        font-size: root.font-size;
-                                        font-weight: tok.bold ? 700 : 400;
-                                        font-italic: tok.italic;
-                                        vertical-alignment: center;
-                                    }
-                                }
-
-                                // Curseur de saisie natif bien visible (2.5px Catppuccin Mauve)
-                                if line.has-cursor: Rectangle {
-                                    x: 12px + line.cursor-col * root.char-width;
-                                    y: 2px;
-                                    width: 2.5px;
-                                    height: root.line-height - 4px;
-                                    border-radius: 1px;
-                                    background: Theme.c.mauve;
-                                }
-                            }
-                        }
-                    }
-
-                    Rectangle { vertical-stretch: 1; }
-                }
-
-                // Zone tactile unifiée sur tout le code : clic, Shift+clic, et glisser-déposer multi-lignes
-                editor-touch := TouchArea {
-                    private property <int> last-drag-line: -1;
-                    private property <int> last-drag-col: -99;
-
-                    width: 100%;
-                    height: 100%;
-                    mouse-cursor: self.mouse-x < 58px ? pointer : text;
-
-                    scroll-event(event) => {
-                        if event.delta-y < 0px {
-                            root.scroll-lines(3);
-                            return accept;
-                        }
-                        if event.delta-y > 0px {
-                            root.scroll-lines(-3);
-                            return accept;
-                        }
-                        return reject;
-                    }
-
-                    pointer-event(event) => {
-                        if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
-                            self.last-drag-line = root.first-visible-line + Math.max(0, Math.floor((self.mouse-y - 6px) / root.line-height));
-                            self.last-drag-col = self.mouse-x < 58px ? -1 : Math.max(0, Math.round((self.mouse-x - 70px) / root.char-width));
-                            root.line-clicked(
-                                self.last-drag-line,
-                                self.last-drag-col,
-                                event.modifiers.shift
-                            );
-                        }
-                    }
-
-                    moved => {
-                        if self.pressed {
-                            if self.mouse-y < 6px {
-                                root.scroll-lines(-1);
-                            } else if self.mouse-y > self.height - 6px {
-                                root.scroll-lines(1);
-                            }
-                            if (Math.max(0, root.first-visible-line + Math.floor((self.mouse-y - 6px) / root.line-height)) != self.last-drag-line)
-                                || ((self.mouse-x < 58px ? -1 : Math.max(0, Math.round((self.mouse-x - 70px) / root.char-width))) != self.last-drag-col) {
-                                self.last-drag-line = Math.max(0, root.first-visible-line + Math.floor((self.mouse-y - 6px) / root.line-height));
-                                self.last-drag-col = self.mouse-x < 58px ? -1 : Math.max(0, Math.round((self.mouse-x - 70px) / root.char-width));
-                                root.line-clicked(
-                                    self.last-drag-line,
-                                    self.last-drag-col,
-                                    true
-                                );
-                            }
-                        }
-                    }
-                }
-
-                // Barre flottante contextuelle quand du texte est sélectionné à la souris
-                if root.has-active-selection: Rectangle {
-                    x: max(70px, parent.width - self.width - 14px);
-                    y: 8px;
-                    width: 470px;
-                    height: 32px;
-                    border-radius: 6px;
-                    border-width: 1px;
-                    border-color: Theme.c.sapphire;
-                    background: Theme.c.mantle;
-
-                    TouchArea {}
-
-                    HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 8px;
-                        spacing: 6px;
-
-                        Text {
-                            text: root.selection-summary;
-                            color: Theme.c.sapphire;
-                            font-size: 11px;
-                            font-weight: 700;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                            overflow: elide;
-                        }
-
-                        // Bouton Copier
-                        Rectangle {
-                            width: 60px;
-                            height: 22px;
-                            y: 5px;
-                            border-radius: 4px;
-                            background: copy-t.has-hover ? Theme.c.sapphire : Theme.c.surface0;
-                            Text {
-                                text: @tr("Copier");
-                                color: copy-t.has-hover ? Theme.c.crust : Theme.c.text;
-                                font-size: 11px;
-                                font-weight: 600;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                            copy-t := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.copy-selection(); }
-                            }
-                        }
-
-                        // Bouton Couper
-                        Rectangle {
-                            width: 62px;
-                            height: 22px;
-                            y: 5px;
-                            border-radius: 4px;
-                            background: cut-t.has-hover ? Theme.c.peach : Theme.c.surface0;
-                            Text {
-                                text: @tr("Couper");
-                                color: cut-t.has-hover ? Theme.c.crust : Theme.c.text;
-                                font-size: 11px;
-                                font-weight: 600;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                            cut-t := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.cut-selection(); }
-                            }
-                        }
-
-                        // Bouton Coller
-                        Rectangle {
-                            width: 58px;
-                            height: 22px;
-                            y: 5px;
-                            border-radius: 4px;
-                            background: paste-t.has-hover ? Theme.c.green : Theme.c.surface0;
-                            Text {
-                                text: @tr("Coller");
-                                color: paste-t.has-hover ? Theme.c.crust : Theme.c.text;
-                                font-size: 11px;
-                                font-weight: 600;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                            paste-t := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.paste-clipboard(); }
-                            }
-                        }
-
-                        // Bouton Supprimer
-                        Rectangle {
-                            width: 74px;
-                            height: 22px;
-                            y: 5px;
-                            border-radius: 4px;
-                            background: del-t.has-hover ? Theme.c.red : Theme.c.surface0;
-                            Text {
-                                text: @tr("Supprimer");
-                                color: del-t.has-hover ? Theme.c.crust : Theme.c.text;
-                                font-size: 11px;
-                                font-weight: 600;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                            del-t := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.delete-selection(); }
-                            }
-                        }
-
-                        // Bouton Tout sélectionner
-                        Rectangle {
-                            width: 50px;
-                            height: 22px;
-                            y: 5px;
-                            border-radius: 4px;
-                            background: all-s-t.has-hover ? Theme.c.mauve : Theme.c.surface0;
-                            Text {
-                                text: @tr("Tout");
-                                color: all-s-t.has-hover ? Theme.c.crust : Theme.c.text;
-                                font-size: 11px;
-                                font-weight: 600;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                            all-s-t := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.select-all-text(); }
-                            }
-                        }
-                    }
-                }
+                visible: root.total-lines > root.visible-capacity;
+                x: 3px;
+                width: 6px;
+                border-radius: 3px;
+                background: defil.has-hover || defil.pressed ? Theme.c.surface2 : Theme.c.surface0;
+                height: max(28px, parent.height * min(1.0, root.visible-capacity / max(1, root.total-lines)));
+                y: (parent.height - self.height) * min(1.0, root.first-visible-line / max(1, root.total-lines - root.visible-capacity));
             }
 
-            // Barre de défilement proportionnelle interactive à la souris
-            Rectangle {
-                width: 14px;
-                background: Theme.c.mantle;
-
-                Rectangle {
-                    x: 3px;
-                    width: 8px;
-                    border-radius: 4px;
-                    background: scroll-touch.has-hover || scroll-touch.pressed ? Theme.c.mauve : Theme.c.surface2;
-                    height: max(28px, parent.height * min(1.0, root.visible-capacity * 1.0 / max(1, root.total-lines)));
-                    y: (parent.height - self.height) * min(1.0, root.first-visible-line * 1.0 / max(1, root.total-lines - 1));
+            defil := TouchArea {
+                function aller() {
+                    root.scroll-to-line(Math.round(max(0, min(1, self.mouse-y / self.height)) * max(0, root.total-lines - root.visible-capacity)));
                 }
-
-                scroll-touch := TouchArea {
-                    mouse-cursor: pointer;
-                    pointer-event(event) => {
-                        if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
-                            root.scroll-to-line(Math.round((self.mouse-y / self.height) * max(0, root.total-lines - root.visible-capacity)));
-                        }
-                    }
-                    moved => {
-                        if self.pressed {
-                            root.scroll-to-line(Math.round((self.mouse-y / self.height) * max(0, root.total-lines - root.visible-capacity)));
-                        }
+                pointer-event(event) => {
+                    if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                        self.aller();
                     }
                 }
+                moved => { if self.pressed { self.aller(); } }
             }
         }
     }

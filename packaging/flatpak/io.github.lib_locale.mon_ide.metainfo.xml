@@ -2,7 +2,7 @@
 <component type="desktop-application">
   <id>io.github.lib_locale.mon_ide</id>
   <name>Mon IDE</name>
-  <summary>Minimalist native Rust and Slint IDE for Linux Wayland</summary>
+  <summary>Simple and very fast code viewer and editor</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
   <description>

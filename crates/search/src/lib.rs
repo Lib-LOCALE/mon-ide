@@ -95,74 +95,30 @@ pub fn search_in_files(
     results
 }
 
+/// Actions de la palette : identifiant, libellé, raccourci.
 pub fn default_commands() -> Vec<(String, String, String)> {
-    vec![
+    [
+        ("cmd:quick_open", "Ouvrir un fichier du projet", "Ctrl+P"),
+        ("cmd:find", "Chercher dans le fichier", "Ctrl+F"),
+        ("cmd:edit", "Modifier ou revenir en lecture", "Ctrl+E"),
+        ("cmd:save", "Enregistrer", "Ctrl+S"),
+        ("cmd:new", "Nouveau fichier", "Ctrl+N"),
         (
-            "cmd:save".into(),
-            "Enregistrer le fichier actuel sur l'ordinateur".into(),
-            "Ctrl+S".into(),
+            "cmd:toggle_sidebar",
+            "Afficher ou cacher les fichiers",
+            "Ctrl+B",
         ),
-        (
-            "cmd:run".into(),
-            "Lancer le programme (cargo run)".into(),
-            "Bouton vert".into(),
-        ),
-        (
-            "cmd:quick_open".into(),
-            "Ouvrir un autre fichier du projet…".into(),
-            "Ctrl+P".into(),
-        ),
-        (
-            "cmd:find".into(),
-            "Chercher ou remplacer un mot dans le texte".into(),
-            "Ctrl+F".into(),
-        ),
-        (
-            "cmd:zoom_in".into(),
-            "Grossir la taille du texte (A+)".into(),
-            "Ctrl++".into(),
-        ),
-        (
-            "cmd:zoom_out".into(),
-            "Réduire la taille du texte (A-)".into(),
-            "Ctrl+-".into(),
-        ),
-        (
-            "cmd:toggle_sidebar".into(),
-            "Afficher ou cacher la liste des fichiers à gauche".into(),
-            "Ctrl+B".into(),
-        ),
-        (
-            "cmd:toggle_terminal".into(),
-            "Afficher ou cacher le panneau des résultats en bas".into(),
-            "Ctrl+`".into(),
-        ),
-        (
-            "cmd:theme_mocha".into(),
-            "Couleurs : Sombre doux (Catppuccin Mocha · défaut)".into(),
-            "Thème".into(),
-        ),
-        (
-            "cmd:theme_latte".into(),
-            "Couleurs : Mode Jour très clair (Catppuccin Latte)".into(),
-            "Thème".into(),
-        ),
-        (
-            "cmd:theme_frappe".into(),
-            "Couleurs : Sombre bleuté (Catppuccin Frappé)".into(),
-            "Thème".into(),
-        ),
-        (
-            "cmd:theme_macchiato".into(),
-            "Couleurs : Sombre contrasté (Catppuccin Macchiato)".into(),
-            "Thème".into(),
-        ),
-        (
-            "cmd:bench_1mb".into(),
-            "Démonstration : Ouvrir un grand fichier de 34 000 lignes (1 Mo)".into(),
-            "Ctrl+Shift+B".into(),
-        ),
+        ("cmd:toggle_terminal", "Afficher ou cacher la console", ""),
+        ("cmd:zoom_in", "Agrandir le texte", "Ctrl++"),
+        ("cmd:zoom_out", "Réduire le texte", "Ctrl+-"),
+        ("cmd:theme_frappe", "Couleurs : Frappé", ""),
+        ("cmd:theme_macchiato", "Couleurs : Macchiato", ""),
+        ("cmd:theme_mocha", "Couleurs : Mocha", ""),
+        ("cmd:theme_latte", "Couleurs : Latte (clair)", ""),
+        ("cmd:about", "À propos", ""),
     ]
+    .map(|(id, libelle, raccourci)| (id.into(), libelle.into(), raccourci.into()))
+    .to_vec()
 }
 
 #[cfg(test)]
