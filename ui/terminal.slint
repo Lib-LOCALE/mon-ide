@@ -1,219 +1,73 @@
-import { ScrollView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { IconClose, IconTerminal } from "icons.slint";
+import { BoutonIcone } from "boutons.slint";
 
 export component TerminalPanel inherits Rectangle {
     in property <[string]> log-lines;
-    in property <bool> host-mode: false;
-    in-out property <string> command-input: "";
-
+    out property <bool> en-saisie: saisie.has-focus;
     callback execute-command(string);
-    callback toggle-host-mode();
-    callback clear-log();
     callback close-panel();
 
-    height: 156px;
+    public function quitter() { saisie.clear-focus(); }
+
+    height: 190px;
     background: Theme.c.mantle;
 
+    changed log-lines => {
+        journal.content-y = min(0px, journal.visible-height - root.log-lines.length * 19px);
+    }
+
     VerticalLayout {
-        spacing: 0px;
-
-        // Barre supérieure du panneau Terminal avec boutons d'action en un clic
-        Rectangle {
-            height: 34px;
-            background: Theme.c.crust;
-
-            HorizontalLayout {
-                padding-left: 12px;
-                padding-right: 10px;
-                spacing: 8px;
-
-                VerticalLayout {
-                    alignment: center;
-                    IconTerminal {
-                        stroke: Theme.c.green;
-                    }
-                }
-
-                Text {
-                    text: @tr("Résultats & Commandes");
-                    color: Theme.c.text;
-                    font-size: 12px;
-                    font-weight: 700;
-                    vertical-alignment: center;
-                }
-
-                // Boutons d'action rapide (zéro commande à connaître par cœur)
-                Rectangle {
-                    width: 118px;
-                    height: 24px;
-                    y: 5px;
-                    border-radius: 5px;
-                    background: chk-touch.has-hover ? Theme.c.surface1 : Theme.c.surface0;
-                    Text {
-                        text: @tr("Vérifier le code");
-                        color: Theme.c.sapphire;
-                        font-size: 11px;
-                        font-weight: 600;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    chk-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.execute-command("cargo check"); }
-                    }
-                }
-
-                Rectangle {
-                    width: 118px;
-                    height: 24px;
-                    y: 5px;
-                    border-radius: 5px;
-                    background: tst-touch.has-hover ? Theme.c.surface1 : Theme.c.surface0;
-                    Text {
-                        text: @tr("Lancer les tests");
-                        color: Theme.c.green;
-                        font-size: 11px;
-                        font-weight: 600;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    tst-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.execute-command("cargo test"); }
-                    }
-                }
-
-                Rectangle {
-                    width: 68px;
-                    height: 24px;
-                    y: 5px;
-                    border-radius: 5px;
-                    background: clr-touch.has-hover ? Theme.c.surface1 : Theme.c.surface0;
-                    Text {
-                        text: @tr("Effacer");
-                        color: Theme.c.subtext0;
-                        font-size: 11px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    clr-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.clear-log(); }
-                    }
-                }
-
-                Rectangle { horizontal-stretch: 1; }
-
-                // Sélecteur compréhensible du mode d'exécution Flatpak vs Système
-                Rectangle {
-                    width: 185px;
-                    height: 24px;
-                    y: 5px;
-                    border-radius: 5px;
-                    background: mode-touch.has-hover ? Theme.c.surface1 : Theme.c.surface0;
-
-                    Text {
-                        text: root.host-mode ? @tr("Outils : Ordinateur Pop!_OS") : @tr("Outils : Bac à sable isolé");
-                        color: root.host-mode ? Theme.c.peach : Theme.c.green;
-                        font-size: 11px;
-                        font-weight: 600;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-
-                    mode-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.toggle-host-mode(); }
-                    }
-                }
-
-                Rectangle {
-                    width: 24px;
-                    height: 24px;
-                    y: 5px;
-                    border-radius: 5px;
-                    background: close-term.has-hover ? Theme.c.surface0 : transparent;
-                    IconClose {
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        stroke: Theme.c.subtext0;
-                    }
-                    close-term := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.close-panel(); }
-                    }
-                }
-            }
-        }
-
-        // Journal des sorties
-        ScrollView {
-            vertical-stretch: 1;
+        HorizontalLayout {
+            height: 38px;
+            padding-left: 14px;
+            padding-right: 6px;
+            spacing: 9px;
             VerticalLayout {
-                padding-left: 12px;
-                padding-right: 12px;
-                padding-top: 6px;
-                padding-bottom: 6px;
-                spacing: 3px;
-                for line in root.log-lines: Text {
-                    text: line;
-                    color: Theme.c.text;
-                    font-family: Theme.mono-font;
-                    font-size: max(12px, Theme.ui-font-size);
+                alignment: center;
+                IconTerminal { }
+            }
+            saisie := TextInput {
+                horizontal-stretch: 1;
+                color: Theme.c.text;
+                font-family: Theme.mono-font;
+                font-size: 12.5px;
+                vertical-alignment: center;
+                single-line: true;
+                accessible-label: @tr("Commande");
+                accepted => {
+                    root.execute-command(self.text);
+                    self.text = "";
+                }
+                if self.text == "": Text {
+                    x: 0px;
+                    text: @tr("Taper une commande puis Entrée");
+                    color: Theme.c.overlay0;
+                    font-size: 12px;
+                    height: 100%;
+                    vertical-alignment: center;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                BoutonIcone {
+                    libelle: @tr("Fermer la console");
+                    clicked => { root.close-panel(); }
+                    IconClose { }
                 }
             }
         }
 
-        // Ligne de saisie rapide shell avec bouton Exécuter explicite
-        Rectangle {
-            height: 32px;
-            background: Theme.c.surface0;
-            HorizontalLayout {
-                padding-left: 12px;
-                padding-right: 8px;
-                spacing: 8px;
-                Text {
-                    text: @tr("Commande :");
-                    color: Theme.c.green;
-                    font-size: 12px;
-                    font-weight: 700;
-                    vertical-alignment: center;
-                }
-                TextInput {
-                    text <=> root.command-input;
-                    color: Theme.c.text;
-                    font-family: Theme.mono-font;
-                    font-size: 12px;
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
-                    accepted => {
-                        root.execute-command(root.command-input);
-                        root.command-input = "";
-                    }
-                }
-                Rectangle {
-                    width: 82px;
-                    height: 24px;
-                    y: 4px;
-                    border-radius: 5px;
-                    background: run-cmd.has-hover ? Theme.c.green : Theme.c.surface1;
-                    Text {
-                        text: @tr("Exécuter");
-                        color: run-cmd.has-hover ? Theme.c.crust : Theme.c.text;
-                        font-size: 11px;
-                        font-weight: 700;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    run-cmd := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => {
-                            root.execute-command(root.command-input);
-                            root.command-input = "";
-                        }
-                    }
-                }
+        journal := ListView {
+            vertical-stretch: 1;
+            for line in root.log-lines: Text {
+                height: 19px;
+                x: 14px;
+                text: line;
+                color: Theme.c.text;
+                font-family: Theme.mono-font;
+                font-size: 12px;
             }
         }
     }

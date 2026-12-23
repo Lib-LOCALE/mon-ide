@@ -5,19 +5,15 @@ import { MacchiatoTheme } from "themes/macchiato.slint";
 
 export global Theme {
     // 0 = Mocha, 1 = Latte, 2 = Frappé, 3 = Macchiato
-    in-out property <int> active-flavor: 0;
-
-    // Échelle de zoom typographique globale (ex. 14px par défaut, jusqu'à 22px pour confort visuel)
-    in-out property <int> code-font-px: 15;
-    out property <length> code-font-size: root.code-font-px * 1px;
-    out property <length> code-line-height: (root.code-font-px + 7) * 1px;
-    out property <length> code-char-width: (root.code-font-px * 0.6) * 1px;
-    out property <length> ui-font-size: max(12, root.code-font-px - 2) * 1px;
+    in-out property <int> active-flavor: 2;
 
     out property <CatppuccinColors> c: root.active-flavor == 1 ? LatteTheme.colors :
                                        root.active-flavor == 2 ? FrappeTheme.colors :
                                        root.active-flavor == 3 ? MacchiatoTheme.colors :
                                        MochaTheme.colors;
+
+    // Ligne active, fichier ouvert.
+    out property <color> ligne: root.c.surface0.with-alpha(0.55);
 
     out property <string> mono-font: "DejaVu Sans Mono";
     out property <string> ui-font: "Inter Variable";

@@ -6,4 +6,5 @@ license.workspace = true
 
 [dependencies]
 syntect.workspace = true
+two-face.workspace = true
 serde.workspace = true
